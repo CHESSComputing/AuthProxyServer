@@ -322,6 +322,7 @@ func KAuthHandler(c *gin.Context) {
 			return
 		}
 		setCookie(c, "ccache", outPath, sessionTTL)
+		log.Printf("INFO: created kerberos ticket %s using %s realm", outPath, realm)
 	} else {
 		log.Println("WARNING: no kerberos ticket created: realm is provided in server configuration")
 	}
