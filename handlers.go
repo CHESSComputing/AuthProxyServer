@@ -310,5 +310,20 @@ func KAuthHandler(c *gin.Context) {
 	}
 	setCookie(c, "user", name, sessionTTL)
 	setCookie(c, tokenCookieName(name), token, sessionTTL)
+	// create user kerberos ticket
+	cacheDir := srvConfig.Config.Kerberos.CacheDir
+	realm := srvConfig.Config.Kerberos.Realm
+	if cacheDir != "" && realm != "" {
+		cacheFilename := fmt.Sprintf("%s/%s.ccache", cacheDir, name)
+		outPath, err := createCCacheWithKinit(cacheDir, cacheFilename, name, realm, password)
+		if err != nil {
+			log.Printf("failed creating kerberos ticket for %q: %v", name, err)
+			renderError(c, http.StatusInternalServerError, "unable to create kerberos ticket")
+			return
+		}
+		setCookie(c, "ccache", outPath, sessionTTL)
+	} else {
+		log.Println("WARNING: no kerberos ticket created: realm is provided in server configuration")
+	}
 	c.Redirect(http.StatusFound, redirectTo)
 }
