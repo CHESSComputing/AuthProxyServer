@@ -314,7 +314,7 @@ func KAuthHandler(c *gin.Context) {
 	cacheDir := srvConfig.Config.Kerberos.CacheDir
 	realm := srvConfig.Config.Kerberos.Realm
 	if cacheDir != "" && realm != "" {
-		cacheFilename := fmt.Sprintf("%s/%s.ccache", cacheDir, name)
+		cacheFilename := fmt.Sprintf("%s.ccache", name)
 		outPath, err := createCCacheWithKinit(cacheDir, cacheFilename, name, realm, password)
 		if err != nil {
 			log.Printf("failed creating kerberos ticket for %q: %v", name, err)
