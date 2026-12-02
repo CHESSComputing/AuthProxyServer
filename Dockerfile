@@ -13,6 +13,7 @@ RUN cd $PROJECT && make && cp srv /build && cp -r static /build
 FROM alpine AS final
 # FROM gcr.io/distroless/static AS final
 RUN mkdir -p /data
+RUN apk add --no-cache krb5
 COPY --from=go-builder /build/srv /data
 COPY --from=go-builder /build/static /data/static
 LABEL org.opencontainers.image.authors="CHESS Computing group"
