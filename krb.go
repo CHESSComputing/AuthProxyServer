@@ -16,13 +16,31 @@ func createCCacheWithKinit(cacheDir, cacheFilename, username, realm, password st
 
 	outPath := filepath.Join(cacheDir, cacheFilename)
 	principal := fmt.Sprintf("%s@%s", username, strings.ToUpper(realm))
+	/*
+		cmd := exec.Command("kinit", principal)
+		cmd.Stdin = strings.NewReader(password + "\n")
 
-	cmd := exec.Command("kinit", principal)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		cmd.Env = append(os.Environ(), fmt.Sprintf("KRB5CCNAME=FILE:%s", outPath))
+	*/
+	// here is an example of command to execute
+	// KRB5CCNAME=FILE:/tmp/test_krb5cc kinit -c /tmp/test_krb5cc user@REALM
+	ccacheSpec := fmt.Sprintf("FILE:%s", outPath)
+	cmd := exec.Command("kinit", "-c", ccacheSpec, principal)
 	cmd.Stdin = strings.NewReader(password + "\n")
 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	cmd.Env = append(os.Environ(), fmt.Sprintf("KRB5CCNAME=FILE:%s", outPath))
+
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "KRB5CCNAME=") {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, "KRB5CCNAME="+ccacheSpec)
+	cmd.Env = env
 
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("kinit failed (%s): %w", strings.TrimSpace(stderr.String()), err)
