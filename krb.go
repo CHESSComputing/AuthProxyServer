@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,14 +16,6 @@ func createCCacheWithKinit(cacheDir, cacheFilename, username, realm, password st
 
 	outPath := filepath.Join(cacheDir, cacheFilename)
 	principal := fmt.Sprintf("%s@%s", username, strings.ToUpper(realm))
-	/*
-		cmd := exec.Command("kinit", principal)
-		cmd.Stdin = strings.NewReader(password + "\n")
-
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-		cmd.Env = append(os.Environ(), fmt.Sprintf("KRB5CCNAME=FILE:%s", outPath))
-	*/
 	// here is an example of command to execute
 	// KRB5CCNAME=FILE:/tmp/test_krb5cc kinit -c /tmp/test_krb5cc user@REALM
 	ccacheSpec := fmt.Sprintf("FILE:%s", outPath)
@@ -42,8 +33,6 @@ func createCCacheWithKinit(cacheDir, cacheFilename, username, realm, password st
 	}
 	env = append(env, "KRB5CCNAME="+ccacheSpec)
 	cmd.Env = env
-	log.Printf("INFO: execute %s", cmd)
-	log.Printf("INFO: env  %s", env)
 
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("kinit failed (%s): %w", strings.TrimSpace(stderr.String()), err)
