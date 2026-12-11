@@ -108,17 +108,6 @@ func clearCookie(c *gin.Context, name string) {
 	})
 }
 
-// issueUserToken returns a signed token whose claims carry the user name.
-// ADAPT: replace the body with your golib/authz call that mints a user token.
-func issueUserToken(user string, ttl time.Duration) (string, error) {
-	req := services.NewHttpRequest("read", Verbose)
-	req.GetUserToken(user)
-	if req.Token == "" {
-		return "", errors.New("empty token returned")
-	}
-	return req.Token, nil
-}
-
 // authenticate returns the verified user and the token to forward to backends.
 func authenticate(c *gin.Context) (user, token string, err error) {
 	// uncomment for testing
@@ -396,7 +385,7 @@ func KAuthHandler(c *gin.Context) {
 		return
 	}
 
-	token, err := issueUserToken(name, sessionTTL)
+	token, err := services.IssueUserToken(name, "read", sessionTTL, Verbose)
 	if err != nil {
 		log.Printf("token issue failed for %q: %v", name, err)
 		renderError(c, http.StatusInternalServerError, "unable to issue token")

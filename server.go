@@ -6,7 +6,6 @@ import (
 
 	srvConfig "github.com/CHESSComputing/golib/config"
 	server "github.com/CHESSComputing/golib/server"
-	"github.com/CHESSComputing/golib/services"
 	"github.com/gin-gonic/gin"
 )
 
@@ -15,7 +14,6 @@ var StaticFs embed.FS
 
 // Verbose defines verbosity level
 var Verbose int
-var _httpReadRequest *services.HttpRequest
 
 // helper function to define our header
 func header() string {
@@ -59,8 +57,7 @@ func setupRouter() *gin.Engine {
 func Server() {
 	// init Verbose
 	Verbose = srvConfig.Config.AuthProxyServer.WebServer.Verbose
-	// initialize http request
-	_httpReadRequest = services.NewHttpRequest("read", Verbose)
+
 	log.Printf("Starting APS with backends: %+v", srvConfig.Config.AuthProxyServer.Backends)
 
 	// setup web router and start the service
