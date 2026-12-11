@@ -255,10 +255,6 @@ func ProxyHandler(c *gin.Context) {
 				// SetURL also rewrites the outbound Host header to target.Host
 				pr.SetURL(target)
 
-				// go to the backend URL exactly as configured, not target + incoming path
-				pr.Out.URL.Path = target.Path
-				pr.Out.URL.RawPath = ""
-
 				// do not leak browser session cookies to the backend
 				pr.Out.Header.Del("Cookie")
 
