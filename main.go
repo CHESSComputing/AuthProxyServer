@@ -6,11 +6,9 @@ package main
 //
 
 import (
-	_ "expvar" // to be used for monitoring, see https://github.com/divan/expvarmon
 	"flag"
 	"fmt"
 	"log"
-	_ "net/http/pprof" // profiler, see https://golang.org/pkg/net/http/pprof/
 	"os"
 
 	srvConfig "github.com/CHESSComputing/golib/config"
