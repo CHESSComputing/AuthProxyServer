@@ -8,6 +8,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"strings"
 	"time"
 
 	authz "github.com/CHESSComputing/golib/authz"
@@ -200,6 +201,11 @@ func renderError(c *gin.Context, status int, msg string) {
 	c.Data(status, "text/html; charset=utf-8", []byte(header()+content+footer()))
 }
 
+func hasPrefix(path, prefix string) bool {
+	prefix = "/" + strings.Trim(prefix, "/")
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
 // ProxyHandler authenticates the user and forwards the request to the
 // configured backend with an "Authorization: Bearer <token>" header.
 func ProxyHandler(c *gin.Context) {
@@ -225,7 +231,7 @@ func ProxyHandler(c *gin.Context) {
 
 	// check if available backend endpoint exists and if so redirect to it
 	for _, backend := range srvConfig.Config.AuthProxyServer.Backends {
-		if backend.Endpoint != c.Request.URL.Path {
+		if !hasPrefix(c.Request.URL.Path, backend.Endpoint) {
 			continue
 		}
 		matchedBtr := false
