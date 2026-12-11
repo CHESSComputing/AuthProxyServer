@@ -29,31 +29,88 @@ var validUserRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 var DEFAULT_END_POINT string
 
-// cache mutex
+// cache mutex and TTL tracking
+type ccacheEntry struct {
+	path      string
+	expiresAt time.Time
+}
+
 var (
 	ccacheMu    sync.Mutex
-	userCCaches = make(map[string]string) // token -> ccache filesystem path
+	userCCaches = make(map[string]ccacheEntry) // token -> ccache path + expiry
 )
 
-func storeUserCCache(token, path string) {
+func storeUserCCache(token, path string, ttl time.Duration) {
 	ccacheMu.Lock()
-	defer ccacheMu.Unlock()
-	if old, ok := userCCaches[token]; ok && old != "" && old != path {
-		_ = os.Remove(old)
+	var oldPath string
+	if old, ok := userCCaches[token]; ok && old.path != "" && old.path != path {
+		oldPath = old.path
 	}
-	userCCaches[token] = path
+	userCCaches[token] = ccacheEntry{
+		path:      path,
+		expiresAt: time.Now().Add(ttl),
+	}
+	ccacheMu.Unlock()
+
+	if oldPath != "" {
+		_ = os.Remove(oldPath)
+	}
 }
 
 func deleteUserCCache(token string) {
 	ccacheMu.Lock()
-	path, ok := userCCaches[token]
+	entry, ok := userCCaches[token]
 	if ok {
 		delete(userCCaches, token)
 	}
 	ccacheMu.Unlock()
-	if ok && path != "" {
-		_ = os.Remove(path)
+
+	if ok && entry.path != "" {
+		_ = os.Remove(entry.path)
 	}
+}
+
+// cleanupExpiredCCaches sweeps expired ccache entries and removes their files
+func cleanupExpiredCCaches() {
+	now := time.Now()
+	var expiredPaths []string
+
+	ccacheMu.Lock()
+	for tok, entry := range userCCaches {
+		if now.After(entry.expiresAt) {
+			if entry.path != "" {
+				expiredPaths = append(expiredPaths, entry.path)
+			}
+			delete(userCCaches, tok)
+		}
+	}
+	ccacheMu.Unlock()
+
+	for _, p := range expiredPaths {
+		_ = os.Remove(p)
+	}
+}
+
+// startCCacheJanitor runs cleanupExpiredCCaches periodically in the background
+func startCCacheJanitor(interval time.Duration) {
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for range ticker.C {
+			cleanupExpiredCCaches()
+		}
+	}()
+}
+
+func hasScope(tokenScope, required string) bool {
+	for _, s := range strings.FieldsFunc(tokenScope, func(r rune) bool {
+		return r == '+' || r == ' ' || r == ','
+	}) {
+		if s == required {
+			return true
+		}
+	}
+	return false
 }
 
 //
@@ -249,7 +306,7 @@ func hasPrefix(path, prefix string) bool {
 // ProxyHandler authenticates the user and forwards the request to the
 // configured backend with an "Authorization: Bearer <token>" header.
 func ProxyHandler(c *gin.Context) {
-	user, token, err := authenticate(c)
+	_, token, err := authenticate(c)
 	if err != nil {
 		LoginHandler(c)
 		return
@@ -270,14 +327,6 @@ func ProxyHandler(c *gin.Context) {
 	}
 
 	// issue proper token if necessary
-	if c.Request.Method == http.MethodPost {
-		_, err := issueUserToken(c, user, "read+write", sessionTTL, Verbose)
-		if err != nil {
-			log.Printf("fail to issue read+write token for %q: %v", user, err)
-			renderError(c, http.StatusInternalServerError, "unable to issue token")
-			return
-		}
-	}
 
 	// perform authorization based on user's scopes/btrs
 	clientID := srvConfig.Config.Authz.ClientID
@@ -290,12 +339,12 @@ func ProxyHandler(c *gin.Context) {
 	// perform scope checks
 	scope := claims.CustomClaims.Scope
 	if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
-		if scope != "read" && scope != "write" {
+		if !hasScope(scope, "read") && !hasScope(scope, "write") {
 			renderError(c, http.StatusForbidden, "insufficient scope")
 			return
 		}
 	} else {
-		if scope != "write" {
+		if !hasScope(scope, "write") {
 			renderError(c, http.StatusForbidden, "write scope required")
 			return
 		}
@@ -339,18 +388,19 @@ func ProxyHandler(c *gin.Context) {
 		}
 		proxy := &httputil.ReverseProxy{
 			Rewrite: func(pr *httputil.ProxyRequest) {
+				pr.In.URL.Path = cleanPath
+				pr.In.URL.RawPath = ""
 				// route outbound request to the backend scheme/host/query,
 				// SetURL also rewrites the outbound Host header to target.Host
 				pr.SetURL(target)
 
-				// do not leak browser session cookies to the backend
-				pr.Out.Header.Del("Cookie")
-
 				// Set replaces any client-supplied Authorization header
 				pr.Out.Header.Set("Authorization", "Bearer "+token)
 
-				// add X-Forwarded-For/Host/Proto
+				// do not leak browser session cookies to the backend
 				pr.Out.Header.Del("Cookie")
+
+				// add X-Forwarded-For/Host/Proto
 				pr.Out.Header.Del("X-Forwarded-For")
 				pr.Out.Header.Del("X-Forwarded-Host")
 				pr.Out.Header.Del("X-Forwarded-Proto")
@@ -423,7 +473,7 @@ func KAuthHandler(c *gin.Context) {
 			renderError(c, http.StatusInternalServerError, "unable to create kerberos ticket")
 			return
 		}
-		storeUserCCache(token, outPath)
+		storeUserCCache(token, outPath, sessionTTL)
 		log.Printf("INFO: created kerberos ticket %s using %s realm", outPath, realm)
 	} else {
 		log.Println("WARNING: no kerberos ticket created: realm is provided in server configuration")

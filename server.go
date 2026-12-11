@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"log"
+	"time"
 
 	srvConfig "github.com/CHESSComputing/golib/config"
 	server "github.com/CHESSComputing/golib/server"
@@ -57,6 +58,9 @@ func setupRouter() *gin.Engine {
 func Server() {
 	// init Verbose
 	Verbose = srvConfig.Config.AuthProxyServer.WebServer.Verbose
+
+	// periodically remove expired Kerberos credential caches
+	startCCacheJanitor(15 * time.Minute)
 
 	log.Printf("Starting APS with backends: %+v", srvConfig.Config.AuthProxyServer.Backends)
 

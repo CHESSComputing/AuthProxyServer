@@ -30,7 +30,7 @@ func main() {
 	} else {
 		log.Fatal(fmt.Sprintf("Unable to parse config='%s'\nerror: %v", config, err))
 	}
-	if srvConfig.Config.ProxyWriter.WebServer.Verbose > 0 {
+	if srvConfig.Config.AuthProxyServer.WebServer.Verbose > 0 {
 		log.SetFlags(log.Llongfile)
 	}
 	Server()
