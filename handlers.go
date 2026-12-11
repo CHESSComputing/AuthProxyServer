@@ -264,6 +264,14 @@ func ProxyHandler(c *gin.Context) {
 				// optional: add X-Forwarded-For/Host/Proto
 				pr.SetXForwarded()
 			},
+			ModifyResponse: func(resp *http.Response) error {
+				loc, err := url.Parse(resp.Header.Get("Location"))
+				if err == nil && loc.Host == target.Host {
+					loc.Scheme, loc.Host, loc.User = "", "", nil
+					resp.Header.Set("Location", loc.String())
+				}
+				return nil
+			},
 			ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 				log.Printf("backend request failed: %v", err)
 				http.Error(w, "backend unavailable", http.StatusBadGateway)
