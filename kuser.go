@@ -6,6 +6,7 @@ package main
 //
 
 import (
+	"errors"
 	"fmt"
 	"log"
 
@@ -15,31 +16,43 @@ import (
 	"gopkg.in/jcmturner/gokrb5.v7/credentials"
 )
 
-// https://github.com/jcmturner/gokrb5/issues/7
+// kuserFromCache loads Kerberos credentials from an existing ccache file
 func kuserFromCache(cacheFile string) (*credentials.Credentials, error) {
+	if cacheFile == "" {
+		return nil, errors.New("[Frontend.main.kuserFromCache] empty cacheFile path")
+	}
 	cfg, err := config.Load(srvConfig.Config.Kerberos.Krb5Conf)
-	ccache, err := credentials.LoadCCache(cacheFile)
-	client, err := client.NewClientFromCCache(ccache, cfg)
-	err = client.Login()
 	if err != nil {
+		return nil, fmt.Errorf("[Frontend.main.kuserFromCache] config.Load error: %w", err)
+	}
+	ccache, err := credentials.LoadCCache(cacheFile)
+	if err != nil {
+		return nil, fmt.Errorf("[Frontend.main.kuserFromCache] credentials.LoadCCache error: %w", err)
+	}
+	cl, err := client.NewClientFromCCache(ccache, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("[Frontend.main.kuserFromCache] client.NewClientFromCCache error: %w", err)
+	}
+	if err := cl.Login(); err != nil {
 		return nil, fmt.Errorf("[Frontend.main.kuserFromCache] client.Login error: %w", err)
 	}
-	return client.Credentials, nil
-
+	return cl.Credentials, nil
 }
 
 // helper function to perform kerberos authentication
 func kuser(user, password string) (*credentials.Credentials, error) {
+	if !validUserRe.MatchString(user) || password == "" {
+		return nil, errors.New("[Frontend.main.kuser] invalid username or empty password")
+	}
 	cfg, err := config.Load(srvConfig.Config.Kerberos.Krb5Conf)
 	if err != nil {
-		log.Printf("reading krb5.conf failes, error %v\n", err)
+		log.Printf("reading krb5.conf failed, error %v\n", err)
 		return nil, fmt.Errorf("[Frontend.main.kuser] config.Load error: %w", err)
 	}
-	client := client.NewClientWithPassword(user, srvConfig.Config.Kerberos.Realm, password, cfg, client.DisablePAFXFAST(true))
-	err = client.Login()
-	if err != nil {
-		log.Printf("client login fails, error %v\n", err)
+	cl := client.NewClientWithPassword(user, srvConfig.Config.Kerberos.Realm, password, cfg, client.DisablePAFXFAST(true))
+	if err := cl.Login(); err != nil {
+		log.Printf("client login failed, error %v\n", err)
 		return nil, fmt.Errorf("[Frontend.main.kuser] client.Login error: %w", err)
 	}
-	return client.Credentials, nil
+	return cl.Credentials, nil
 }
