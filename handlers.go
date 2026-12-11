@@ -173,6 +173,16 @@ func safeRedirect(c *gin.Context) string {
 	return p
 }
 
+// helper function to issue user token and set user tookes
+func issueUserToken(c *gin.Context, name, scope string, ttl time.Duration, verbose int) (string, error) {
+	token, err := services.IssueUserToken(name, scope, ttl, Verbose)
+	if err == nil {
+		setCookie(c, "user", name, sessionTTL)
+		setCookie(c, tokenCookieName(name), token, sessionTTL)
+	}
+	return token, err
+}
+
 // MainHandler provides access to GET / end-point
 func MainHandler(c *gin.Context) {
 	user, token, err := authenticate(c)
@@ -239,7 +249,7 @@ func hasPrefix(path, prefix string) bool {
 // ProxyHandler authenticates the user and forwards the request to the
 // configured backend with an "Authorization: Bearer <token>" header.
 func ProxyHandler(c *gin.Context) {
-	_, token, err := authenticate(c)
+	user, token, err := authenticate(c)
 	if err != nil {
 		LoginHandler(c)
 		return
@@ -256,6 +266,16 @@ func ProxyHandler(c *gin.Context) {
 				renderError(c, http.StatusForbidden, "missing required X-Requested-With header")
 				return
 			}
+		}
+	}
+
+	// issue proper token if necessary
+	if c.Request.Method == http.MethodPost {
+		_, err := issueUserToken(c, user, "read+write", sessionTTL, Verbose)
+		if err != nil {
+			log.Printf("fail to issue read+write token for %q: %v", user, err)
+			renderError(c, http.StatusInternalServerError, "unable to issue token")
+			return
 		}
 	}
 
@@ -385,14 +405,14 @@ func KAuthHandler(c *gin.Context) {
 		return
 	}
 
-	token, err := services.IssueUserToken(name, "read", sessionTTL, Verbose)
+	// issue user token
+	token, err := issueUserToken(c, name, "read", sessionTTL, Verbose)
 	if err != nil {
-		log.Printf("token issue failed for %q: %v", name, err)
+		log.Printf("fail to issue read token for %q: %v", name, err)
 		renderError(c, http.StatusInternalServerError, "unable to issue token")
 		return
 	}
-	setCookie(c, "user", name, sessionTTL)
-	setCookie(c, tokenCookieName(name), token, sessionTTL)
+
 	// create user kerberos ticket
 	cacheDir := srvConfig.Config.Kerberos.CacheDir
 	realm := srvConfig.Config.Kerberos.Realm
