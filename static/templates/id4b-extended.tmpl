@@ -1,0 +1,208 @@
+<section>
+    <article id="article">
+        <style>
+            .id4b-header {
+                margin-bottom: 1.5rem;
+            }
+            .id4b-header h3 {
+                margin-bottom: 0.25rem;
+            }
+            .id4b-header p {
+                color: #64748b;
+                font-size: 0.95rem;
+                margin: 0;
+            }
+
+            /* 3-column grid (expands cleanly into a 3x3 grid as you add cards) */
+            .id4b-grid {
+                display: grid;
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 1.25rem;
+                margin-top: 1.5rem;
+            }
+
+            /* Rounded service card */
+            .id4b-card {
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                padding: 1.5rem;
+                background: #ffffff;
+                border: 1px solid #e2e8f0;
+                border-radius: 18px;
+                text-decoration: none;
+                color: inherit;
+                box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+                transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+            }
+            .id4b-card:hover {
+                transform: translateY(-3px);
+                border-color: #3b82f6;
+                box-shadow: 0 10px 22px rgba(15, 23, 42, 0.08);
+                text-decoration: none;
+            }
+            .id4b-card:focus-visible {
+                outline: 2px solid #3b82f6;
+                outline-offset: 2px;
+            }
+
+            /* Circular/rounded icon badge */
+            .id4b-icon {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 48px;
+                height: 48px;
+                border-radius: 14px;
+                margin-bottom: 1rem;
+                flex-shrink: 0;
+            }
+            .id4b-icon svg {
+                width: 24px;
+                height: 24px;
+            }
+
+            /* Per-service icon accent colors */
+            .id4b-icon--submit {
+                background: #eff6ff;
+                color: #2563eb;
+            }
+            .id4b-icon--analysis {
+                background: #ecfdf5;
+                color: #059669;
+            }
+            .id4b-icon--monitor {
+                background: #fef3c7;
+                color: #d97706;
+            }
+            .id4b-icon--neutral {
+                background: #f1f5f9;
+                color: #475569;
+            }
+
+            .id4b-card-title {
+                font-size: 1.1rem;
+                font-weight: 600;
+                color: #0f172a;
+                margin: 0 0 0.5rem 0;
+                line-height: 1.3;
+            }
+            .id4b-card-desc {
+                font-size: 0.9rem;
+                color: #475569;
+                line-height: 1.5;
+                margin: 0 0 1rem 0;
+                flex-grow: 1;
+            }
+            .id4b-card-link {
+                font-size: 0.85rem;
+                font-weight: 600;
+                color: #2563eb;
+                display: inline-flex;
+                align-items: center;
+                gap: 0.25rem;
+            }
+            .id4b-card:hover .id4b-card-link {
+                text-decoration: underline;
+            }
+
+            /* Placeholder slot styling for future 3x3 expansion */
+            .id4b-card--placeholder {
+                border-style: dashed;
+                border-color: #cbd5e1;
+                background: #f8fafc;
+                box-shadow: none;
+                cursor: default;
+            }
+            .id4b-card--placeholder:hover {
+                transform: none;
+                border-color: #cbd5e1;
+                box-shadow: none;
+            }
+
+            /* Responsive breakpoints for tablets & mobile */
+            @media (max-width: 900px) {
+                .id4b-grid {
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                }
+            }
+            @media (max-width: 600px) {
+                .id4b-grid {
+                    grid-template-columns: 1fr;
+                }
+            }
+        </style>
+
+        <div class="id4b-header">
+            <h3>ID4B services</h3>
+            <p>Select a beamline data reduction, analysis, or monitoring tool below.</p>
+        </div>
+
+        <div class="id4b-grid">
+            <!-- Card 1: Submit Service -->
+            <a class="id4b-card" href="/id4b/nxjobs">
+                <div class="id4b-icon id4b-icon--submit" aria-hidden="true">
+                    <!-- Upload / Batch Submit Icon -->
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                        <polyline points="17 8 12 3 7 8"/>
+                        <line x1="12" y1="3" x2="12" y2="15"/>
+                    </svg>
+                </div>
+                <h4 class="id4b-card-title">Submit service</h4>
+                <p class="id4b-card-desc">
+                    Configure, generate, and submit batch <code>nxreduce</code> and <code>nxfind</code> jobs to the compute cluster.
+                </p>
+                <span class="id4b-card-link">Launch service &rarr;</span>
+            </a>
+
+            <!-- Card 2: Analysis Service -->
+            <a class="id4b-card" href="/id4b/analysis">
+                <div class="id4b-icon id4b-icon--analysis" aria-hidden="true">
+                    <!-- Chart / Data Analysis Icon -->
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="20" x2="18" y2="10"/>
+                        <line x1="12" y1="20" x2="12" y2="4"/>
+                        <line x1="6" y1="20" x2="6" y2="14"/>
+                    </svg>
+                </div>
+                <h4 class="id4b-card-title">Analysis service</h4>
+                <p class="id4b-card-desc">
+                    Placeholder description: inspect reduced datasets, reciprocal space maps, and diffraction workflows.
+                </p>
+                <span class="id4b-card-link">Launch service &rarr;</span>
+            </a>
+
+            <!-- Card 3: QM2 Monitor Service -->
+            <a class="id4b-card" href="/id4b/qm2monitor">
+                <div class="id4b-icon id4b-icon--monitor" aria-hidden="true">
+                    <!-- Pulse / Activity Monitor Icon -->
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
+                    </svg>
+                </div>
+                <h4 class="id4b-card-title">QM2 monitor service</h4>
+                <p class="id4b-card-desc">
+                    Placeholder description: track live beamline status, detector telemetry, and scan progress in real time.
+                </p>
+                <span class="id4b-card-link">Launch service &rarr;</span>
+            </a>
+
+            <!-- Optional Placeholder Cards (uncomment or duplicate up to 9 items for a full 3x3 grid) -->
+            <!--
+            <div class="id4b-card id4b-card--placeholder">
+                <div class="id4b-icon id4b-icon--neutral" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="12" y1="5" x2="12" y2="19"/>
+                        <line x1="5" y1="12" x2="19" y2="12"/>
+                    </svg>
+                </div>
+                <h4 class="id4b-card-title">Upcoming service</h4>
+                <p class="id4b-card-desc">
+                    Add your description here when a new ID4B tool is deployed.
+                </p>
+            </div>
+            -->
+        </div>
+    </article>
+</section>
