@@ -23,11 +23,19 @@ import (
 	"gopkg.in/jcmturner/gokrb5.v7/credentials"
 )
 
-const sessionTTL = 24 * time.Hour
+const defaultSessionTTL = 24 * time.Hour
 
 var validUserRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 var DEFAULT_END_POINT string
+
+func getSessionTTL() time.Duration {
+	ttlHours := srvConfig.Config.AuthProxyServer.SessionTTL
+	if ttlHours <= 0 {
+		return defaultSessionTTL
+	}
+	return time.Duration(ttlHours) * time.Hour
+}
 
 // cache mutex and TTL tracking
 type ccacheEntry struct {
@@ -234,8 +242,8 @@ func safeRedirect(c *gin.Context) string {
 func issueUserToken(c *gin.Context, name, scope string, ttl time.Duration, verbose int) (string, error) {
 	token, err := services.IssueUserToken(name, scope, ttl, Verbose)
 	if err == nil {
-		setCookie(c, "user", name, sessionTTL)
-		setCookie(c, tokenCookieName(name), token, sessionTTL)
+		setCookie(c, "user", name, getSessionTTL())
+		setCookie(c, tokenCookieName(name), token, getSessionTTL())
 	}
 	return token, err
 }
@@ -306,11 +314,17 @@ func hasPrefix(path, prefix string) bool {
 // ProxyHandler authenticates the user and forwards the request to the
 // configured backend with an "Authorization: Bearer <token>" header.
 func ProxyHandler(c *gin.Context) {
-	_, token, err := authenticate(c)
+	user, sessionToken, err := authenticate(c)
 	if err != nil {
 		LoginHandler(c)
 		return
 	}
+
+	// CSRF check for state-changing methods
+	isWriteMethod := c.Request.Method == http.MethodPost ||
+		c.Request.Method == http.MethodPut ||
+		c.Request.Method == http.MethodDelete ||
+		c.Request.Method == http.MethodPatch
 
 	// Require a custom header on state-changing requests. Cross-origin HTML
 	// forms and simple requests cannot set custom headers without triggering
@@ -330,7 +344,7 @@ func ProxyHandler(c *gin.Context) {
 
 	// perform authorization based on user's scopes/btrs
 	clientID := srvConfig.Config.Authz.ClientID
-	claims, err := authz.TokenClaims(token, clientID)
+	claims, err := authz.TokenClaims(sessionToken, clientID)
 	if err != nil {
 		log.Printf("bad claims %v: %v", claims, err)
 		renderError(c, http.StatusInternalServerError, "authorization error")
@@ -380,6 +394,21 @@ func ProxyHandler(c *gin.Context) {
 		if !matchedBtr {
 			continue
 		}
+
+		// Determine outbound token:
+		//    - For GET/HEAD: forward the existing "read" session token
+		//    - For POST/PUT/DELETE/PATCH: mint an ephemeral "write" token
+		outboundToken := sessionToken
+		if isWriteMethod {
+			writeToken, err := services.IssueUserToken(user, "read+write", 5*time.Minute, Verbose)
+			if err != nil {
+				log.Printf("failed to issue ephemeral write token for %q: %v", user, err)
+				renderError(c, http.StatusInternalServerError, "unable to issue write token")
+				return
+			}
+			outboundToken = writeToken
+		}
+
 		target, err := url.Parse(backend.Url)
 		if err != nil {
 			log.Printf("bad backend url %q: %v", backend.Url, err)
@@ -395,7 +424,7 @@ func ProxyHandler(c *gin.Context) {
 				pr.SetURL(target)
 
 				// Set replaces any client-supplied Authorization header
-				pr.Out.Header.Set("Authorization", "Bearer "+token)
+				pr.Out.Header.Set("Authorization", "Bearer "+outboundToken)
 
 				// do not leak browser session cookies to the backend
 				pr.Out.Header.Del("Cookie")
@@ -456,7 +485,7 @@ func KAuthHandler(c *gin.Context) {
 	}
 
 	// issue user token
-	token, err := issueUserToken(c, name, "read", sessionTTL, Verbose)
+	token, err := issueUserToken(c, name, "read", getSessionTTL(), Verbose)
 	if err != nil {
 		log.Printf("fail to issue read token for %q: %v", name, err)
 		renderError(c, http.StatusInternalServerError, "unable to issue token")
@@ -473,7 +502,7 @@ func KAuthHandler(c *gin.Context) {
 			renderError(c, http.StatusInternalServerError, "unable to create kerberos ticket")
 			return
 		}
-		storeUserCCache(token, outPath, sessionTTL)
+		storeUserCCache(token, outPath, getSessionTTL())
 		log.Printf("INFO: created kerberos ticket %s using %s realm", outPath, realm)
 	} else {
 		log.Println("WARNING: no kerberos ticket created: realm is provided in server configuration")
