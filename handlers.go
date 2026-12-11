@@ -7,13 +7,17 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	authz "github.com/CHESSComputing/golib/authz"
 	srvConfig "github.com/CHESSComputing/golib/config"
 	server "github.com/CHESSComputing/golib/server"
+	"github.com/CHESSComputing/golib/services"
 	"github.com/CHESSComputing/golib/utils"
 	"github.com/gin-gonic/gin"
 	"gopkg.in/jcmturner/gokrb5.v7/credentials"
@@ -24,6 +28,33 @@ const sessionTTL = 24 * time.Hour
 var validUserRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 var DEFAULT_END_POINT string
+
+// cache mutex
+var (
+	ccacheMu    sync.Mutex
+	userCCaches = make(map[string]string) // token -> ccache filesystem path
+)
+
+func storeUserCCache(token, path string) {
+	ccacheMu.Lock()
+	defer ccacheMu.Unlock()
+	if old, ok := userCCaches[token]; ok && old != "" && old != path {
+		_ = os.Remove(old)
+	}
+	userCCaches[token] = path
+}
+
+func deleteUserCCache(token string) {
+	ccacheMu.Lock()
+	path, ok := userCCaches[token]
+	if ok {
+		delete(userCCaches, token)
+	}
+	ccacheMu.Unlock()
+	if ok && path != "" {
+		_ = os.Remove(path)
+	}
+}
 
 //
 // OAuth handlers
@@ -80,16 +111,22 @@ func clearCookie(c *gin.Context, name string) {
 // issueUserToken returns a signed token whose claims carry the user name.
 // ADAPT: replace the body with your golib/authz call that mints a user token.
 func issueUserToken(user string, ttl time.Duration) (string, error) {
-	_httpReadRequest.GetUserToken(user)
-	token := _httpReadRequest.Token
-	return token, nil
+	req := services.NewHttpRequest("read", Verbose)
+	req.GetUserToken(user)
+	if req.Token == "" {
+		return "", errors.New("empty token returned")
+	}
+	return req.Token, nil
 }
 
 // authenticate returns the verified user and the token to forward to backends.
 func authenticate(c *gin.Context) (user, token string, err error) {
-	if srvConfig.Config.AuthProxyServer.TestMode {
-		return "test", "", nil
-	}
+	// uncomment for testing
+	/*
+		if srvConfig.Config.AuthProxyServer.TestMode {
+			return "test", "", nil
+		}
+	*/
 	clientID := srvConfig.Config.Authz.ClientID
 
 	// browser session: user cookie + auth_token_<user> cookie, which must agree
@@ -187,8 +224,12 @@ func LoginHandler(c *gin.Context) {
 // LogoutHandler provides access to GET /logout endpoint
 func LogoutHandler(c *gin.Context) {
 	if user, err := c.Cookie("user"); err == nil && validUserRe.MatchString(user) {
+		if token, err := c.Cookie(tokenCookieName(user)); err == nil && token != "" {
+			deleteUserCCache(token)
+		}
 		clearCookie(c, tokenCookieName(user))
 	}
+	clearCookie(c, "ccache") // clear legacy cookie if present
 	clearCookie(c, "user")
 	c.Redirect(http.StatusFound, "/")
 }
@@ -214,6 +255,21 @@ func ProxyHandler(c *gin.Context) {
 		LoginHandler(c)
 		return
 	}
+
+	// Require a custom header on state-changing requests. Cross-origin HTML
+	// forms and simple requests cannot set custom headers without triggering
+	// a CORS preflight check.
+	if srvConfig.Config.AuthProxyServer.RequirePostCsrf {
+		switch c.Request.Method {
+		case http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch:
+			if c.GetHeader("X-Requested-With") == "" {
+				log.Printf("blocked CSRF-suspect %s request to %s without X-Requested-With header", c.Request.Method, c.Request.URL.Path)
+				renderError(c, http.StatusForbidden, "missing required X-Requested-With header")
+				return
+			}
+		}
+	}
+
 	// perform authorization based on user's scopes/btrs
 	clientID := srvConfig.Config.Authz.ClientID
 	claims, err := authz.TokenClaims(token, clientID)
@@ -222,16 +278,39 @@ func ProxyHandler(c *gin.Context) {
 		renderError(c, http.StatusInternalServerError, "authorization error")
 		return
 	}
-	if claims.CustomClaims.Scope != "read" {
-		log.Printf("wrong scope %s: expect read", claims.CustomClaims.Scope)
-		renderError(c, http.StatusInternalServerError, "authorization error")
+	// perform scope checks
+	scope := claims.CustomClaims.Scope
+	if c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead {
+		if scope != "read" && scope != "write" {
+			renderError(c, http.StatusForbidden, "insufficient scope")
+			return
+		}
+	} else {
+		if scope != "write" {
+			renderError(c, http.StatusForbidden, "write scope required")
+			return
+		}
+	}
+
+	// Reject raw or URL-encoded dot-segment traversal before matching routes
+	rawPath := c.Request.URL.EscapedPath()
+	lowerRaw := strings.ToLower(rawPath)
+	if strings.Contains(rawPath, "..") || strings.Contains(lowerRaw, "%2e") || strings.Contains(lowerRaw, "%2f") {
+		log.Printf("blocked suspicious path %q", rawPath)
+		renderError(c, http.StatusBadRequest, "invalid request path")
 		return
 	}
-	userBtrs := claims.CustomClaims.Btrs
+
+	// Canonicalize the path and preserve trailing slash if present
+	cleanPath := path.Clean("/" + c.Request.URL.Path)
+	if strings.HasSuffix(c.Request.URL.Path, "/") && cleanPath != "/" {
+		cleanPath += "/"
+	}
 
 	// check if available backend endpoint exists and if so redirect to it
+	userBtrs := claims.CustomClaims.Btrs
 	for _, backend := range srvConfig.Config.AuthProxyServer.Backends {
-		if !hasPrefix(c.Request.URL.Path, backend.Endpoint) {
+		if !hasPrefix(cleanPath, backend.Endpoint) {
 			continue
 		}
 		matchedBtr := false
@@ -261,7 +340,12 @@ func ProxyHandler(c *gin.Context) {
 				// Set replaces any client-supplied Authorization header
 				pr.Out.Header.Set("Authorization", "Bearer "+token)
 
-				// optional: add X-Forwarded-For/Host/Proto
+				// add X-Forwarded-For/Host/Proto
+				pr.Out.Header.Del("Cookie")
+				pr.Out.Header.Del("X-Forwarded-For")
+				pr.Out.Header.Del("X-Forwarded-Host")
+				pr.Out.Header.Del("X-Forwarded-Proto")
+				pr.Out.Header.Del("Forwarded")
 				pr.SetXForwarded()
 			},
 			ModifyResponse: func(resp *http.Response) error {
@@ -324,14 +408,13 @@ func KAuthHandler(c *gin.Context) {
 	cacheDir := srvConfig.Config.Kerberos.CacheDir
 	realm := srvConfig.Config.Kerberos.Realm
 	if cacheDir != "" && realm != "" {
-		cacheFilename := fmt.Sprintf("%s.ccache", name)
-		outPath, err := createCCacheWithKinit(cacheDir, cacheFilename, name, realm, password)
+		outPath, err := createCCacheWithKinit(cacheDir, name, realm, password)
 		if err != nil {
 			log.Printf("failed creating kerberos ticket for %q: %v", name, err)
 			renderError(c, http.StatusInternalServerError, "unable to create kerberos ticket")
 			return
 		}
-		setCookie(c, "ccache", outPath, sessionTTL)
+		storeUserCCache(token, outPath)
 		log.Printf("INFO: created kerberos ticket %s using %s realm", outPath, realm)
 	} else {
 		log.Println("WARNING: no kerberos ticket created: realm is provided in server configuration")
