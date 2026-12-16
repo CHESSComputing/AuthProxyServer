@@ -44,11 +44,11 @@ func setupRouter() *gin.Engine {
 		{Method: "GET", Path: "/facebook/login", Handler: FacebookOauthLoginHandler},
 		{Method: "GET", Path: "/facebook/callback", Handler: FacebookCallBackHandler},
 		{Method: "POST", Path: "/login", Handler: KAuthHandler},
-		{Method: "POST", Path: "/id4b/*path", Handler: ProxyHandler}
-		{Method: "POST", Path: "/id3a/*path", Handler: ProxyHandler}
-		{Method: "POST", Path: "/id3b/*path", Handler: ProxyHandler}
-		{Method: "POST", Path: "/id7a/*path", Handler: ProxyHandler}
-		{Method: "POST", Path: "/id1a3/*path", Handler: ProxyHandler}
+		{Method: "POST", Path: "/id4b/*path", Handler: ProxyHandler},
+		{Method: "POST", Path: "/id3a/*path", Handler: ProxyHandler},
+		{Method: "POST", Path: "/id3b/*path", Handler: ProxyHandler},
+		{Method: "POST", Path: "/id7a/*path", Handler: ProxyHandler},
+		{Method: "POST", Path: "/id1a3/*path", Handler: ProxyHandler},
 	}
 	r := server.Router(routes, nil, "static", srvConfig.Config.AuthProxyServer.WebServer)
 	return r
